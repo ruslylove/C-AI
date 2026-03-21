@@ -4,32 +4,26 @@ int main() {
     float distance;
     int state;
     
-    // Read both distance and the secondary state variable sent by Python
+    // Read the distance to the wall and a dummy state variable sent by the Python simulation
     if (scanf("%f", &distance) == 1 && scanf("%d", &state) == 1) {
         
-        // === IF-ELSE LADDER APPROACH ===
-        // This structure allows the AI to organize distance thresholds into zones.
+        // =========================================================
+        // YOUR LOGIC GOES HERE (SIMPLE SCENARIO SKELETON)
+        // =========================================================
+        // Hint: The car travels at a max velocity of 15.0 px/frame.
+        // The braking deceleration is -2.0 px/frame^2.
+        // You must command the car to either "GO" or "BRAKE".
+        // Use the kinematic formula vf^2 = vi^2 + 2ad to find the safest 
+        // distance to initiate braking!
         
-        if (distance <= 40.0) {
-            // CRITICAL STOP ZONE 
-            // Final hard brake to ensure full stop
+        if (distance <= 60.0 /* REPLACE WITH YOUR THRESHOLD */) {
+            // Apply brakes
             printf("BRAKE\n");
-        } 
-        else if (distance <= 60.0) {
-            // PUMP BRAKE: COAST/ACCELERATE ZONE
-            // We released the brake to inch closer to the wall!
-            printf("GO\n");
-        } 
-        else if (distance <= 85.0) {
-            // TAP BRAKE ZONE
-            // Slow down early to shed velocity safely, but don't commit to full stop yet
-            printf("BRAKE\n");
-        }
-        else {
-            // START/SAFE ZONE
-            // Full speed ahead
+        } else {
+            // Keep going at max speed
             printf("GO\n");
         }
+        
     }
     
     return 0;

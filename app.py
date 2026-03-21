@@ -3,12 +3,17 @@ import subprocess
 import pandas as pd
 import os
 import altair as alt
+import uuid
+import io
+from filelock import FileLock
 from PIL import Image, ImageDraw
 
 # --- Setup Storage ---
 LEADERBOARD_FILE = "leaderboard.csv"
-if not os.path.exists(LEADERBOARD_FILE):
-    pd.DataFrame(columns=["Student Name", "Score", "Stop Distance (m)", "Time (frames)", "Status"]).to_csv(LEADERBOARD_FILE, index=False)
+LOCK_FILE = "leaderboard.lock"
+with FileLock(LOCK_FILE):
+    if not os.path.exists(LEADERBOARD_FILE):
+        pd.DataFrame(columns=["Student Name", "Score", "Stop Distance (m)", "Time (frames)", "Status"]).to_csv(LEADERBOARD_FILE, index=False)
 
 st.set_page_config(page_title="KMUTNB C-AI Challenge", layout="centered")
 st.title("🏎️ KMUTNB: Autonomous Braking Challenge")
@@ -34,8 +39,15 @@ name = st.text_input("Enter Student Name (e.g., Ruslee_S):")
 uploaded_file = st.file_uploader("Upload logic.c", type=["c"])
 
 if uploaded_file and name:
-    with open("temp.c", "wb") as f: f.write(uploaded_file.getbuffer())
-    subprocess.run(["gcc", "temp.c", "-o", "logic"])
+    with st.expander("📄 View Uploaded Code"):
+        st.code(uploaded_file.getvalue().decode("utf-8", errors="replace"), language="c")
+
+    session_id = str(uuid.uuid4())
+    temp_c = f"temp_{session_id}.c"
+    logic_bin = f"./logic_{session_id}"
+
+    with open(temp_c, "wb") as f: f.write(uploaded_file.getbuffer())
+    subprocess.run(["gcc", temp_c, "-o", logic_bin])
 
     frames = []
     car_x = 50.0
@@ -58,7 +70,7 @@ if uploaded_file and name:
         current_acc = 0.0
         
         # Always query logic to allow Brake Interleaving (Pumping)
-        proc = subprocess.run(["./logic"], input=f"{dist}\n1\n", capture_output=True, text=True, timeout=1)
+        proc = subprocess.run([logic_bin], input=f"{dist}\n1\n", capture_output=True, text=True, timeout=1)
         command = proc.stdout.strip().upper()
         
         if "BRAKE" in command:
@@ -134,8 +146,9 @@ if uploaded_file and name:
 
     # --- Display Results ---
     if frames:
-        frames[0].save("sim.gif", save_all=True, append_images=frames[1:], duration=50, loop=0)
-        st.image("sim.gif")
+        gif_buffer = io.BytesIO()
+        frames[0].save(gif_buffer, format="GIF", save_all=True, append_images=frames[1:], duration=50, loop=0)
+        st.image(gif_buffer)
         
         # Plot Telemetry Data
         st.write("### Telemetry Data")
@@ -164,23 +177,29 @@ if uploaded_file and name:
         
         st.success(f"✅ Stopped safely! Distance: {final_dist:.2f}m | Time: {frames_taken} frames | Score: {score:.0f}")
         # Save to Leaderboard
-        df = pd.read_csv(LEADERBOARD_FILE)
-        new_row = pd.DataFrame([{
-            "Student Name": name, 
-            "Score": round(score, 0),
-            "Stop Distance (m)": round(final_dist, 2), 
-            "Time (frames)": frames_taken,
-            "Status": "SAFE"
-        }])
-        pd.concat([df, new_row]).to_csv(LEADERBOARD_FILE, index=False)
+        with FileLock(LOCK_FILE):
+            df = pd.read_csv(LEADERBOARD_FILE)
+            new_row = pd.DataFrame([{
+                "Student Name": name, 
+                "Score": round(score, 0),
+                "Stop Distance (m)": round(final_dist, 2), 
+                "Time (frames)": frames_taken,
+                "Status": "SAFE"
+            }])
+            pd.concat([df, new_row]).to_csv(LEADERBOARD_FILE, index=False)
         st.balloons()
     else:
         st.error("💥 CRASHED! Logic needs improvement.")
 
+    # Cleanup temporary files
+    if os.path.exists(temp_c): os.remove(temp_c)
+    if os.path.exists(logic_bin): os.remove(logic_bin)
+
 # --- Sidebar: Leaderboard ---
 # Rendered at the end of the script to ensure it captures any newly saved scores from this run!
 st.sidebar.header("🏆 Top AI Drivers")
-df_latest = pd.read_csv(LEADERBOARD_FILE)
+with FileLock(LOCK_FILE):
+    df_latest = pd.read_csv(LEADERBOARD_FILE)
 
 # Only show successful stops, sorted by Score descending (Targeting closest distance and fastest time)
 winners = df_latest[df_latest["Status"] == "SAFE"].sort_values(by="Score", ascending=False).head(10)
